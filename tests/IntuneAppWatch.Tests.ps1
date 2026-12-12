@@ -30,12 +30,47 @@ Describe 'Error codes' {
     It 'ignores text that is not a code' { Get-ErrorInfo 'abc' | Should -BeNullOrEmpty }
 }
 
+Describe 'Name on every screen' {
+    It 'is in the live header at every width, and the line still fits' -ForEach @(@{ W = 60 }, @{ W = 80 }, @{ W = 120 }, @{ W = 220 }) {
+        $l = [pscustomobject]@{ Session = [pscustomobject]@{ Live = $true }; Tick = 1 }; $h = @(Get-LiveHead $l $W); $x = -join $h.T
+        $x | Should -Match 'Intune App Watch by Jaishree'; $x | Should -Match 'WATCHING all apps'; $x | Should -Match '\d\d:\d\d:\d\d$'; $x.Length | Should -BeLessOrEqual ([math]::Max(70, [math]::Min(170, $W - 1)))
+    }
+    It 'is at the beginning of the window title, also after another program changed it' { $old = $TitleText; Set-WindowTitle 'Intune App Watch - one app'; $script:TitleText | Should -Be 'Jaishree - Intune App Watch - one app'; Set-WindowTitle; $script:TitleText | Should -Be 'Jaishree - Intune App Watch - one app'; $script:TitleText = $old }
+    It 'stays at the top of every report' { $h = Get-ReportHead 'x'; $h | Should -Match '\.by\{position:sticky;top:0'; $h | Should -Match '<div class="by">Intune App Watch by <b>Jaishree</b></div>' }
+}
+
 Describe 'Finding the app' {
     BeforeAll { $d = Join-Path $TestDrive 'find'; [void](New-FakeLog $d @()); $script:pol = (New-Session $d 30).Policies }
     It 'finds by part of the name, in any case' { (Find-App 'READER' $pol).Id | Should -Be $AppA }
     It 'finds by words in any order' { (Find-App '2.0 fabrikam' $pol).Id | Should -Be $AppB }
     It 'finds by app ID' { (Find-App $AppB $pol).Name | Should -Be 'Fabrikam Tool 2.0' }
-    It 'returns nothing for an unknown name' { @(Find-App 'Northwind' $pol).Count | Should -Be 0 }
+    It 'returns nothing for an unknown name' { @(Find-App 'Northwind' $pol).Count | Should -Be 0; @(Find-SimilarApp 'Northwind' $pol).Count | Should -Be 0 }
+    Context 'One word and a confirmation' {
+        BeforeAll {
+            $script:many = @{}; $n = 0
+            foreach ($x in 'Contoso 7-Zip 26.1 x64', 'Contoso Visual Studio Code 1.148', 'Contoso Launcher Frontend 2.0.0.15', 'Contoso Launcher Backend 2.0', 'Fabrikam Reader') { $n++; $id = "0000000$n-0000-4000-8000-000000000000"; $many[$id] = [pscustomobject]@{ Id = $id; Name = $x; Intent = 1 } }
+            function Use-Answer { param([string[]]$Text) $script:ans = New-Object System.Collections.Queue; foreach ($a in $Text) { $ans.Enqueue($a) } }
+        }
+        BeforeEach { $script:asked = 0; Mock Read-Host { $script:asked++; if ($ans.Count) { $ans.Dequeue() } else { throw 'asked too often' } } }
+        It 'finds a similar name: <T>' -ForEach @(@{ T = '7zip'; R = '*7-Zip*' }, @{ T = 'vsc'; R = '*Visual*' }, @{ T = 'Frontand'; R = '*Frontend*' }, @{ T = 'fabrikan'; R = 'Fabrikam*' }, @{ T = 'Fabrikam Viewer'; R = 'Fabrikam*' }) { @(Find-App $T $many).Count | Should -Be 0; @(Find-SimilarApp $T $many)[0].Name | Should -BeLike $R }
+        It 'does not call everything similar: <T>' -ForEach @(@{ T = 'xy' }, @{ T = '---' }, @{ T = 'Northwind Traders' }, @{ T = 'app version' }) { @(Find-SimilarApp $T $many).Count | Should -Be 0 }
+        It 'asks for one match, and takes a no' { $f = @(Find-App 'frontend' $many); Use-Answer ''; (Select-Policy $f $true 'frontend').Name | Should -BeLike '*Frontend*'; Use-Answer 'n'; Select-Policy $f $true 'frontend' | Should -BeNullOrEmpty; $asked | Should -Be 2 }
+        It 'does not ask for a full name or an ID' { $f = @(Find-App 'fabrikam reader' $many); (Select-Policy $f $true 'fabrikam READER').Name | Should -Be 'Fabrikam Reader'; $id = "$($f[0].Id)"; (Select-Policy @(Find-App "{$id}" $many) $true "{$id}").Id | Should -Be $id; $asked | Should -Be 0 }
+        It 'takes a number, one more word, or none of them' {
+            $f = @(Find-App 'launcher' $many); $f.Count | Should -Be 2; Use-Answer '2'; (Select-Policy $f $true 'launcher').Name | Should -BeLike '*Frontend*'
+            Use-Answer 'front', ''; (Select-Policy $f $true 'launcher').Name | Should -BeLike '*Frontend*'; Use-Answer '9', 'zzz', '0'; Select-Policy $f $true 'launcher' | Should -BeNullOrEmpty
+        }
+    }
+    Context 'An app that is not in the logs yet' {
+        BeforeAll { $d = Join-Path $TestDrive 'late'; [void](New-FakeLog $d @()); $script:lv = New-LiveList (New-Session $d 30) 30; $PollSeconds = 1 }
+        It 'starts by itself when Intune writes the name' { $s = $lv.Session; $script:t = 0; Mock Wait-Key { '' }; Mock Update-LiveList { $script:t++; if ($t -eq 2) { $s.Policies['late'] = [pscustomobject]@{ Id = 'late'; Name = 'Wingtip Launcher 3'; Intent = 1 } } }; Wait-App $lv 'wingtip' '' | Should -Be 'late'; $t | Should -Be 2; $s.Policies.Remove('late') }
+        It 'offers an app with another name, and takes it only with Y' {
+            $script:keyQ = New-Object System.Collections.Queue; foreach ($x in 'Y', '', 'Y') { $keyQ.Enqueue($x) }; $script:t = 0; Mock Wait-Key { $keyQ.Dequeue() }
+            $lv.Rows['other'] = [pscustomobject]@{ Key = 'other'; Name = 'ALF 2'; Status = 'IN PROGRESS'; Kind = 'Win32' }; Mock Update-LiveList { $script:t++; if ($t -eq 2) { 'other' } }
+            Wait-App $lv 'wingtip' '' | Should -Be 'other'; $keyQ.Count | Should -Be 0; $lv.Rows.Remove('other')
+        }
+        It 'can be left' { Mock Update-LiveList { }; Mock Wait-Key { 'B' }; Wait-App $lv 'wingtip' '' | Should -Be 'B'; Mock Wait-Key { 'Q' }; Wait-App $lv 'wingtip' '' | Should -Be 'Q' }
+    }
 }
 
 Describe 'Verdicts' {
@@ -550,7 +585,8 @@ Describe 'What an installation changes' {
             $t.Get($b, $c, $c, [datetime[]]@()).Items[0].Noise | Should -BeTrue; $r = $t.Get($b, $c, $c, [datetime[]]@($a, $b)); $r.Items[0].Noise | Should -BeFalse; $r.Items[0].State | Should -Be 'Removed' } finally { $t.Dispose() }
     }
     It 'finds files afterwards by their creation time' {
-        $from = Get-Date; 'x' | Set-Content "$d\new.dll"; $to = (Get-Date).AddSeconds(1); $old = "$d\old.dll"; 'x' | Set-Content $old; (Get-Item $old).CreationTime = $from.AddDays(-1); (Get-Item $old).LastWriteTime = $from.AddDays(-1)
+        # Windows stamps files some milliseconds behind the clock, so the start gets a margin.
+        $from = (Get-Date).AddSeconds(-1); 'x' | Set-Content "$d\new.dll"; $to = (Get-Date).AddSeconds(1); $old = "$d\old.dll"; 'x' | Set-Content $old; (Get-Item $old).CreationTime = $from.AddDays(-1); (Get-Item $old).LastWriteTime = $from.AddDays(-1)
         $r = [IntuneAppWatch.Files]::Search([string[]]@($d), '^$', $from, $to, $to, 10); @($r.Items).Count | Should -Be 1; $r.Items[0].Path | Should -Be "$d\new.dll"; $r.Complete | Should -BeTrue
     }
     It 'reads version, manufacturer and bits of a DLL' { Copy-Item "$env:windir\System32\version.dll" "$d\v.dll"; $l = New-Object 'System.Collections.Generic.List[IntuneAppWatch.FileFact]'; $l.Add((New-Fact 'File' 'New' '' "$d\v.dll")); [IntuneAppWatch.Files]::Describe($l, 5); $l[0].Version | Should -Match '^\d+\.\d+\.\d+\.\d+$'; $l[0].Company | Should -Match 'Microsoft'; $l[0].Bits | Should -BeIn 'x64', 'ARM64'; $l[0].Kind | Should -Be 'DLL' }
@@ -768,41 +804,41 @@ Describe 'Suspected file' {
 # SIG # Begin signature block
 # MIIHIQYJKoZIhvcNAQcCoIIHEjCCBw4CAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBNOPSzUv3k5mAI
-# t+Sb6BICCeinJzB10A++UCbyfoXU1KCCBBAwggQMMIICdKADAgECAggIKauryask
-# MTANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
-# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTMxMDI4WhcNMzExMjEyMTMxMDI4WjApMScw
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAmc0RZO3VzwOfp
+# vlxPxblvPBTdcxCn+ev76neGCi4hSqCCBBAwggQMMIICdKADAgECAgh1OupobKt1
+# 5zANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
+# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTM1OTM4WhcNMzExMjEyMTM1OTM4WjApMScw
 # JQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChzZWxmLXNpZ25lZCkwggGiMA0GCSqG
-# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDUTqh8RS+XSzeG4NXpG6bc8sZ0Qb4laUo3
-# vR79JF++2OVRaU1FVH24oL2J9xV/BwFz2TbtZtJhyP8l4IWqexYlNPjRHfDzQ7AO
-# G42l0EsmnclbZukiirYyC4xP8IVPcj7GwHdIcq7g18rWzB8WyvVMIpXfjYmwtuX5
-# RhIcOPE4iLEWQXl1BreBo0xyPpFM0UOjhohtthxF+2s2AcNSVMYLJnMeL+RKCrXh
-# nArVd6Pwh4KB05zFBGnBbq9GcgD96uzkV84IL6DCIzTkPoegRtWAfmFOzaL72Ilt
-# VquP25B9yDI8ZNPB+9S+1fk6/XvWHFkVoB81bAsbP/is34aRtVA0lGWuxaacP4wU
-# b1bLN+vySTSvm4Gybmsr+J4/HsXYyzxXpJPUdFMU0qTlXTi2I8XXhUctR21JCqx+
-# v7DMMPA4lSYwW1tcDIDCHRQxYvD5k035F1fT9NI6DhzqksvNuapBWrNY7qFJXCJA
-# E3lNHzpr3/GweAov4umBKqg1OG7mwLkCAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
+# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDg6dLWGK1/naWUsE6fB1N9cSTe9WqCZZvx
+# mnQsGUTLOzVwH+yg7+5u6GjZloQJhLosGs3a2cx15V+uPu0WlO9MkYmfrEDiqQlD
+# 9OhSrHvGT3y+f30och8jYrGGE/X8n+pnYS6IhZaLYh/+bS8uufUEbAlZ1irTrkUw
+# diIZu+CZtTnoUP4D1GplddtLAWPGkEWbPOp1JDX6vs87ksvkK9CISAiyPkFk6jag
+# kJtpPBNCKPkMSbeQM9b0xfD4EuhQ2VHwfUJvRxRR3hgR5gFAwgT6d+0cUYvbkOga
+# 3wrzb7AENnA2xhHy27uNWLEZ9jvo24VsKCCg4kUIkoGG83f7vMF0z8kSvVVL6tpf
+# On6ODp7JydiYDz2xrVCRIdSV9k21IKUWFFmvzSsnxJJEv1SpZiXF5Ka92pRDnyHk
+# kF3cZwZnsffrWQsXoIAJlpSN+rpT1ovFoup48Gxea9bLqh7viL4geVOqaLn/DU5l
+# W8ob2NTz9FZXApB3G81oAHY+k/SF5o0CAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
 # BgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwMwDQYJKoZIhvcN
-# AQELBQADggGBAL7eY8ETTPLnhjNZ/SthvgvKZDWOSWp+DNFtcYNu8o6hEkYbIrsv
-# yiOuVK3RvEzkyGlTh4JTr9abSMKJ7eX1lTnary1UuQCDx0lmfxrgoV1y9l2CAJU0
-# UUbJAF5XCUSY+NOcHUKrKSk454gUvJa7O07v+EHi7NluE7zOrjEcKuIG0BCq0MaH
-# ktbzlGrIpU1otEEw+ZFFmbd6KVexF8kr/9GU4rsKyAW2JAkeWlZsrSe7SceWjW98
-# lZxpafmF2IxrndwXtR1QqTWvJYnBz6ppiGME0RcBx3C1ej1rWmL4+Iv+wKcdFynh
-# 3SP2UXDy3jj7dfefcdN7q87/+WcSGomz5wTMFH5tvmDIkLznMxC7yufT7pFc07vt
-# RRng8TbfhXjMp7pV/try75gSHT6yT3wnnQT6lgQEbuOv0dmNSpTXpYHJRbsWHJE1
-# +s2uESDx+f6UW5gY3MLq7ZCwuOPp+DjZ5iduWjl0PxUjaL/BGx+PNi+oV6toOBGy
-# 4/O9RTAw4J2kqjGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
-# YXRjaCAoc2VsZi1zaWduZWQpAggIKauryaskMTANBglghkgBZQMEAgEFAKCBhDAY
+# AQELBQADggGBAIwjOadEdtFmho/QOWqF4J3Cy4Wiif5RZgvLf6mUIXbemHC76wzG
+# FjPqBIe6/P6FvVqGGJsjyJ1L60sYa7xMvoI6Zfbbxc/XYEiOU4BqG/dL3FeoH0El
+# Q2sjjMfhDM0U3vJyqeTcveefJPzwLru1ggtCo6+JQQk08cnILva8izDlBZB0O9h9
+# R7THKQur4HpQqeUofamglO9LBWvPlars3k9pmwrXdQHsIhDuSBi4fxLql28r0iZU
+# A20fIiLc5ujX7JmoNzTQJQgeHMtMlf7tEBW1cnLZEDSL0ynvltwUNyWQjRhZlEaK
+# PZ/QvtderEvlS70J825bUBZKbuw+kVFOf5dzjaFeDJZFrvLLpktwHDIhmK2mWyzq
+# e9ZaIvFH1BWAuDUgTlGuL8wdmGcQ7TJIJCmR762J1hmyswWS5d/YaifcuPiqYGcb
+# Q4x8zWFMZNW771kJOSGIEmmPX+amvGsO1NdUtc77770Ve6ThQbWAvq31VGrfS61f
+# yTFrhsOXwMmV6zGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
+# YXRjaCAoc2VsZi1zaWduZWQpAgh1OupobKt15zANBglghkgBZQMEAgEFAKCBhDAY
 # BgorBgEEAYI3AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3
 # AgEEMBwGCisGAQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEi
-# BCDcM+l8LqSsvMSpoC/UGT3mfvf3fYnuX3oWDT8uZOI72TANBgkqhkiG9w0BAQEF
-# AASCAYBTA27/zi+LMO2qHLWD2mzf8K5bveVkMxH4FuON2BBpjMUmrV2D04wFMwpG
-# E2JTg6kwa6l/Rs6NOJ798g4kNs7ChcXGGU6CqUy0Fqp4y9BQiUYBEuhIZ+2gp66d
-# 2qKqH5sEyI7dEzl639E364VcV0vlPMZmZ8fLNJRiSl0Mkjo9U1lwXLhyhWHmaer7
-# eI2nr9c7J2BKDp3agFe07ZheHjZg9VgTU3E43nQBErJn8lmy+EBmkzw3KPT9JTGF
-# ITUhkejG1rGrGxexcr99Bm6rfT9bXrMR5qKakP5GCrUwakutrC3FODgysHweN4FQ
-# RmjB0Ag77fR6QkuAJ6pOOPhjXr6C6eOEdg2fZgrjiyh1ia9LmnpBLIoa828YOV3w
-# RfZUi980SID9GHA/ThVVx/5ONbNftZ+gknwsNlhpBy4DXg2LrswbjkmEhkHp3AtM
-# irIgwd50YdSHbOpkNnglYIGONa/yexm0RszWtIOqXmKUmDQ7cOzh+oGj8GeoF2v9
-# BZUghQY=
+# BCD/6KkhIoQOeU5VnE8lyXX2Rj/Or/9rOCTH5j3UFB8nPTANBgkqhkiG9w0BAQEF
+# AASCAYAO1znzgRZWyxZVy3fReVZRagWEArXlEXlmBG5xPXk8PIpJUL5tkP+KPaOR
+# 7H2gbDaWVi8brZ+9TYmVAkVFFc0Vu/XBT4WSyYgTEnmv5dTtlXDrny/Y5ccYwdBS
+# pfNMDjBzWFJg0RMIk4nPXDcpyXpxsd40lln4Zj1SyRGySsd1ZCps2PycjkEIM74q
+# Wbt3rF/KvW2IMrffkfE1dBpOkjHnMvhT5ORYwDsfQAppkoE2jjZagOU9dE4tSl0o
+# MusOeGKlRXTj20o3pEYZeQ0SosT4dFaEDshld76BmANY8vAhwf6VRQG3fst08mKl
+# /lLHpsmDiWqm1Ik6i4LocPSznSiaMOZxIgKOWfmv86xyobl/NURZN59VuGpJ3z5I
+# MZ0OEozOgHxxgUszG/BV8jnmyRyUnB2+R/4oPMD7vROHxSyMnwgBe9kD1nFADNkL
+# APPV9eg0XQw96ns/Y9uO7rhXgSIo6h7ttOdo/nv2nKbrW6see24UVv6ocgmjEXiK
+# RwK+nxU=
 # SIG # End signature block
