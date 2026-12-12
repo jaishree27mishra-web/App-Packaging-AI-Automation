@@ -145,6 +145,45 @@ function Find-App {
     $found | Sort-Object @{ e = 'Score'; Descending = $true }, @{ e = { $_.Policy.Name } } | ForEach-Object { $_.Policy }
 }
 
+function Get-TypoCount {
+    # Number of letters that must change to turn one word into the other.
+    param([string]$A, [string]$B)
+    $row = 0..$B.Length
+    for ($i = 1; $i -le $A.Length; $i++) {
+        $old = $row[0]; $row[0] = $i
+        for ($j = 1; $j -le $B.Length; $j++) { $keep = $row[$j]; $cost = if ($A[$i - 1] -eq $B[$j - 1]) { 0 } else { 1 }; $row[$j] = [math]::Min([math]::Min($row[$j] + 1, $row[$j - 1] + 1), $old + $cost); $old = $keep }
+    }
+    return $row[$B.Length]
+}
+
+function Find-SimilarApp {
+    # For a name that matches no app: other spelling (7zip), first letters (vsc), small typing errors, or only some of the words. The user always confirms the result.
+    param([string]$Name, [hashtable]$Policies)
+    $words = @($Name.ToLowerInvariant() -split '[^\p{L}\p{Nd}]+' | Where-Object { $_.Length -ge 3 -and $_ -notin 'app', 'the', 'for', 'and', 'version' })
+    $whole = $Name.ToLowerInvariant() -replace '[^\p{L}\p{Nd}]', ''
+    if (-not $words.Count -or $whole.Length -lt 3) { return }
+    $found = foreach ($p in $Policies.Values) {
+        $parts = @("$($p.Name)".ToLowerInvariant() -split '[^\p{L}\p{Nd}]+' | Where-Object { $_ }); if (-not $parts.Count) { continue }
+        $joined = $parts -join ''; $first = -join @($parts | ForEach-Object { $_[0] }); $sum = 0
+        if ($joined.Contains($whole)) { $sum = $words.Count }
+        else {
+            foreach ($w in $words) {
+                if ($joined.Contains($w)) { $sum += 1; continue }
+                if ($w.Length -le 5 -and $first.Contains($w)) { $sum += 0.8; continue }
+                $max = if ($w.Length -ge 7) { 2 } elseif ($w.Length -ge 5) { 1 } else { 0 }; if (-not $max) { continue }
+                foreach ($x in $parts) {
+                    if ($x.Length -lt $w.Length - $max) { continue }
+                    # A longer word of the name is compared with its beginning too.
+                    if ((Get-TypoCount $w $x.Substring(0, [math]::Min($x.Length, $w.Length))) -le $max -or ([math]::Abs($x.Length - $w.Length) -le $max -and (Get-TypoCount $w $x) -le $max)) { $sum += 0.7; break }
+                }
+            }
+        }
+        $score = $sum / $words.Count
+        if ($score -ge 0.5) { [pscustomobject]@{ Score = $score; Policy = $p } }
+    }
+    $found | Sort-Object @{ e = 'Score'; Descending = $true }, @{ e = { [int]$_.Policy.Intent -eq 0 } }, @{ e = { $_.Policy.Name } } | ForEach-Object { $_.Policy }
+}
+
 # A line that means: Intune really works on the app (download or installation), not only a routine check.
 $script:ActivityRx = New-Object System.Text.RegularExpressions.Regex ('File to the Job|AppDownloadExecutor\]|===Step=== Execute retry|^\[Win32App\] lpExitCode|WinGetAppExecutionExecutor\]|Reset GRS value for app|\bbytes \d+/\d+|(?i:fail\w* to (download|unzip|decrypt|extract))', 'Compiled')
 
@@ -569,41 +608,41 @@ function Get-Verdict {
 # SIG # Begin signature block
 # MIIHIQYJKoZIhvcNAQcCoIIHEjCCBw4CAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCD12yu6h+Gizu8g
-# r+L7jk5ixTFAmXTz5uWyf3wpaNb9iKCCBBAwggQMMIICdKADAgECAggIKauryask
-# MTANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
-# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTMxMDI4WhcNMzExMjEyMTMxMDI4WjApMScw
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBgLpaLm0Y7tg81
+# ySURp2G3oHfL0IasJSxq3wG1AE3hTaCCBBAwggQMMIICdKADAgECAgh1OupobKt1
+# 5zANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
+# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTM1OTM4WhcNMzExMjEyMTM1OTM4WjApMScw
 # JQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChzZWxmLXNpZ25lZCkwggGiMA0GCSqG
-# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDUTqh8RS+XSzeG4NXpG6bc8sZ0Qb4laUo3
-# vR79JF++2OVRaU1FVH24oL2J9xV/BwFz2TbtZtJhyP8l4IWqexYlNPjRHfDzQ7AO
-# G42l0EsmnclbZukiirYyC4xP8IVPcj7GwHdIcq7g18rWzB8WyvVMIpXfjYmwtuX5
-# RhIcOPE4iLEWQXl1BreBo0xyPpFM0UOjhohtthxF+2s2AcNSVMYLJnMeL+RKCrXh
-# nArVd6Pwh4KB05zFBGnBbq9GcgD96uzkV84IL6DCIzTkPoegRtWAfmFOzaL72Ilt
-# VquP25B9yDI8ZNPB+9S+1fk6/XvWHFkVoB81bAsbP/is34aRtVA0lGWuxaacP4wU
-# b1bLN+vySTSvm4Gybmsr+J4/HsXYyzxXpJPUdFMU0qTlXTi2I8XXhUctR21JCqx+
-# v7DMMPA4lSYwW1tcDIDCHRQxYvD5k035F1fT9NI6DhzqksvNuapBWrNY7qFJXCJA
-# E3lNHzpr3/GweAov4umBKqg1OG7mwLkCAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
+# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDg6dLWGK1/naWUsE6fB1N9cSTe9WqCZZvx
+# mnQsGUTLOzVwH+yg7+5u6GjZloQJhLosGs3a2cx15V+uPu0WlO9MkYmfrEDiqQlD
+# 9OhSrHvGT3y+f30och8jYrGGE/X8n+pnYS6IhZaLYh/+bS8uufUEbAlZ1irTrkUw
+# diIZu+CZtTnoUP4D1GplddtLAWPGkEWbPOp1JDX6vs87ksvkK9CISAiyPkFk6jag
+# kJtpPBNCKPkMSbeQM9b0xfD4EuhQ2VHwfUJvRxRR3hgR5gFAwgT6d+0cUYvbkOga
+# 3wrzb7AENnA2xhHy27uNWLEZ9jvo24VsKCCg4kUIkoGG83f7vMF0z8kSvVVL6tpf
+# On6ODp7JydiYDz2xrVCRIdSV9k21IKUWFFmvzSsnxJJEv1SpZiXF5Ka92pRDnyHk
+# kF3cZwZnsffrWQsXoIAJlpSN+rpT1ovFoup48Gxea9bLqh7viL4geVOqaLn/DU5l
+# W8ob2NTz9FZXApB3G81oAHY+k/SF5o0CAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
 # BgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwMwDQYJKoZIhvcN
-# AQELBQADggGBAL7eY8ETTPLnhjNZ/SthvgvKZDWOSWp+DNFtcYNu8o6hEkYbIrsv
-# yiOuVK3RvEzkyGlTh4JTr9abSMKJ7eX1lTnary1UuQCDx0lmfxrgoV1y9l2CAJU0
-# UUbJAF5XCUSY+NOcHUKrKSk454gUvJa7O07v+EHi7NluE7zOrjEcKuIG0BCq0MaH
-# ktbzlGrIpU1otEEw+ZFFmbd6KVexF8kr/9GU4rsKyAW2JAkeWlZsrSe7SceWjW98
-# lZxpafmF2IxrndwXtR1QqTWvJYnBz6ppiGME0RcBx3C1ej1rWmL4+Iv+wKcdFynh
-# 3SP2UXDy3jj7dfefcdN7q87/+WcSGomz5wTMFH5tvmDIkLznMxC7yufT7pFc07vt
-# RRng8TbfhXjMp7pV/try75gSHT6yT3wnnQT6lgQEbuOv0dmNSpTXpYHJRbsWHJE1
-# +s2uESDx+f6UW5gY3MLq7ZCwuOPp+DjZ5iduWjl0PxUjaL/BGx+PNi+oV6toOBGy
-# 4/O9RTAw4J2kqjGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
-# YXRjaCAoc2VsZi1zaWduZWQpAggIKauryaskMTANBglghkgBZQMEAgEFAKCBhDAY
+# AQELBQADggGBAIwjOadEdtFmho/QOWqF4J3Cy4Wiif5RZgvLf6mUIXbemHC76wzG
+# FjPqBIe6/P6FvVqGGJsjyJ1L60sYa7xMvoI6Zfbbxc/XYEiOU4BqG/dL3FeoH0El
+# Q2sjjMfhDM0U3vJyqeTcveefJPzwLru1ggtCo6+JQQk08cnILva8izDlBZB0O9h9
+# R7THKQur4HpQqeUofamglO9LBWvPlars3k9pmwrXdQHsIhDuSBi4fxLql28r0iZU
+# A20fIiLc5ujX7JmoNzTQJQgeHMtMlf7tEBW1cnLZEDSL0ynvltwUNyWQjRhZlEaK
+# PZ/QvtderEvlS70J825bUBZKbuw+kVFOf5dzjaFeDJZFrvLLpktwHDIhmK2mWyzq
+# e9ZaIvFH1BWAuDUgTlGuL8wdmGcQ7TJIJCmR762J1hmyswWS5d/YaifcuPiqYGcb
+# Q4x8zWFMZNW771kJOSGIEmmPX+amvGsO1NdUtc77770Ve6ThQbWAvq31VGrfS61f
+# yTFrhsOXwMmV6zGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
+# YXRjaCAoc2VsZi1zaWduZWQpAgh1OupobKt15zANBglghkgBZQMEAgEFAKCBhDAY
 # BgorBgEEAYI3AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3
 # AgEEMBwGCisGAQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEi
-# BCA3s7EFZcbYe+aIf0u7PoeD1xkPop6by9ZCXIy2njMWDTANBgkqhkiG9w0BAQEF
-# AASCAYDDGVbtzcDljdbqnp+uAHhXHYZphaObbBqQBtLS60aekOHSRhOFDvPzSSRP
-# 6ggZhxhIBLYT9WNbTvkPEP8Jj0Vn4vvaD/4lMGyv7KcSIbNJqXj9MWwrx/ZgDMHN
-# syy2Hc30RbNQ3jriScFbqqhSpp8OYi2YZI3yZrFUomd5pdCsBnBeXq+ZQb6th+rn
-# qnpfySipeQQZDKpPOTC6D3BXXeC2ffCNU6ChI1xo/FnDCzaw6kr9FO+RRJR5h1qi
-# gSqVc/ZlKazSEHUuzvvPkIrIi9H14itZzbdUQCjZn+BNUL6MVqJkxTxf+mGL/WFu
-# hRLA6vqg0hcYxzCcIV6MJqY3wIZmeLGVy3+kyA/iTfiKfGsxP4LQbBZj/kak9yKE
-# k/egmE1SUHb5Iv7G7AyIdzjRhm/HYKLnHCZqhQBgCOZoJI08DjoTUf9SBqYCzlJP
-# aRhoSOkz4DkgqSXhqoHxgK73L4zVY5sVJFOguFoYtJRkXfavAnMoicgdwzHUISUh
-# PaqHOo8=
+# BCA8FUEthaFUQHT0y3EoinfueB4VG9+rKYHasDnKTCR9pDANBgkqhkiG9w0BAQEF
+# AASCAYDRDpt21bsAeSP0cAEbLDORKGLu/RabW+UK6Fp4urJ0UpSbQSIy4p9DL4Uz
+# Hzcmcyw2D26PR9IqOY2i3T/wvF9kVVqYv4loDW0Gd02cu1Md1+kRY7c0mzNdeUJz
+# a+NhJkhsmwBcdHVdWVg4oiX2NE4ZvH7+/mrrpJR8+oZNHg0tEZ4anoJ0KUlQpaFf
+# atsr6NWNOH0nkVBAvIwKZgutGH6hLwqcerc8cNYQL1JHNrJdjNCgirWavM0CI4Zg
+# IY+UeELbrETZhKMJc90ajLOsYxdzkhbdZrS9tVOTLjzJBGJRRsdq96nO84LK86Qq
+# gdbeDHukFrHcm/STKdtqD5ayULlRynrzdaAFN8t9Gyj7rBeoIdAJyQvn9Sjgw7vJ
+# zTKFzfJUV59d0xMU71ZU9pvqQiEMJkOYaKzxRjazYqqB/sfhULLMwLO+2EraJnVz
+# afg5Gn2skeEMl1z6lJ37zxRQJ8RujgesTfEDj0EK0zNDGMdiE7e7x9zn9Nb/OvMp
+# +vxcxCI=
 # SIG # End signature block

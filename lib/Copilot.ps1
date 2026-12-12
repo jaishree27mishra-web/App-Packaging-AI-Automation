@@ -138,7 +138,7 @@ function Connect-Copilot {
     param([string]$Path)
     $c = Find-Copilot $Path
     if (-not $c.Path) { Write-Host ''; Write-Wrapped $c.Problem '  ' '' 'Yellow'; if ($c.Missing) { Install-Copilot; $c = Find-Copilot $Path }; if (-not $c.Path) { return $false } }
-    Write-Host ''; Write-Host '  SIGN IN TO COPILOT' -ForegroundColor Cyan
+    Write-Host ''; Write-ToolName; Write-Host '  SIGN IN TO COPILOT' -ForegroundColor Cyan
     Write-Wrapped 'Needs a GitHub Copilot license from your company. After the sign-in Copilot is asked when no article explains an error, and when you press C.'
     Write-Wrapped 'It gets the error, the install command, the detection rule and log lines. Names, IDs, addresses and passwords are masked. The text leaves this computer, so your company must allow it.' '  ' '' 'Yellow'
     Write-Host '  1 = GitHub account, also a company account on GitHub'
@@ -185,41 +185,41 @@ function Show-CopilotMenu {
 # SIG # Begin signature block
 # MIIHIQYJKoZIhvcNAQcCoIIHEjCCBw4CAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDMhg5TU/SeGvG+
-# P8GVe84SdEHElN6sNYsffpFxB87+EqCCBBAwggQMMIICdKADAgECAggIKauryask
-# MTANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
-# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTMxMDI4WhcNMzExMjEyMTMxMDI4WjApMScw
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBMr//b5YUik8LO
+# 6rgZ7NYYdwxCdD/HTjRSMUchmVUyF6CCBBAwggQMMIICdKADAgECAgh1OupobKt1
+# 5zANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
+# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTM1OTM4WhcNMzExMjEyMTM1OTM4WjApMScw
 # JQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChzZWxmLXNpZ25lZCkwggGiMA0GCSqG
-# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDUTqh8RS+XSzeG4NXpG6bc8sZ0Qb4laUo3
-# vR79JF++2OVRaU1FVH24oL2J9xV/BwFz2TbtZtJhyP8l4IWqexYlNPjRHfDzQ7AO
-# G42l0EsmnclbZukiirYyC4xP8IVPcj7GwHdIcq7g18rWzB8WyvVMIpXfjYmwtuX5
-# RhIcOPE4iLEWQXl1BreBo0xyPpFM0UOjhohtthxF+2s2AcNSVMYLJnMeL+RKCrXh
-# nArVd6Pwh4KB05zFBGnBbq9GcgD96uzkV84IL6DCIzTkPoegRtWAfmFOzaL72Ilt
-# VquP25B9yDI8ZNPB+9S+1fk6/XvWHFkVoB81bAsbP/is34aRtVA0lGWuxaacP4wU
-# b1bLN+vySTSvm4Gybmsr+J4/HsXYyzxXpJPUdFMU0qTlXTi2I8XXhUctR21JCqx+
-# v7DMMPA4lSYwW1tcDIDCHRQxYvD5k035F1fT9NI6DhzqksvNuapBWrNY7qFJXCJA
-# E3lNHzpr3/GweAov4umBKqg1OG7mwLkCAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
+# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDg6dLWGK1/naWUsE6fB1N9cSTe9WqCZZvx
+# mnQsGUTLOzVwH+yg7+5u6GjZloQJhLosGs3a2cx15V+uPu0WlO9MkYmfrEDiqQlD
+# 9OhSrHvGT3y+f30och8jYrGGE/X8n+pnYS6IhZaLYh/+bS8uufUEbAlZ1irTrkUw
+# diIZu+CZtTnoUP4D1GplddtLAWPGkEWbPOp1JDX6vs87ksvkK9CISAiyPkFk6jag
+# kJtpPBNCKPkMSbeQM9b0xfD4EuhQ2VHwfUJvRxRR3hgR5gFAwgT6d+0cUYvbkOga
+# 3wrzb7AENnA2xhHy27uNWLEZ9jvo24VsKCCg4kUIkoGG83f7vMF0z8kSvVVL6tpf
+# On6ODp7JydiYDz2xrVCRIdSV9k21IKUWFFmvzSsnxJJEv1SpZiXF5Ka92pRDnyHk
+# kF3cZwZnsffrWQsXoIAJlpSN+rpT1ovFoup48Gxea9bLqh7viL4geVOqaLn/DU5l
+# W8ob2NTz9FZXApB3G81oAHY+k/SF5o0CAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
 # BgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwMwDQYJKoZIhvcN
-# AQELBQADggGBAL7eY8ETTPLnhjNZ/SthvgvKZDWOSWp+DNFtcYNu8o6hEkYbIrsv
-# yiOuVK3RvEzkyGlTh4JTr9abSMKJ7eX1lTnary1UuQCDx0lmfxrgoV1y9l2CAJU0
-# UUbJAF5XCUSY+NOcHUKrKSk454gUvJa7O07v+EHi7NluE7zOrjEcKuIG0BCq0MaH
-# ktbzlGrIpU1otEEw+ZFFmbd6KVexF8kr/9GU4rsKyAW2JAkeWlZsrSe7SceWjW98
-# lZxpafmF2IxrndwXtR1QqTWvJYnBz6ppiGME0RcBx3C1ej1rWmL4+Iv+wKcdFynh
-# 3SP2UXDy3jj7dfefcdN7q87/+WcSGomz5wTMFH5tvmDIkLznMxC7yufT7pFc07vt
-# RRng8TbfhXjMp7pV/try75gSHT6yT3wnnQT6lgQEbuOv0dmNSpTXpYHJRbsWHJE1
-# +s2uESDx+f6UW5gY3MLq7ZCwuOPp+DjZ5iduWjl0PxUjaL/BGx+PNi+oV6toOBGy
-# 4/O9RTAw4J2kqjGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
-# YXRjaCAoc2VsZi1zaWduZWQpAggIKauryaskMTANBglghkgBZQMEAgEFAKCBhDAY
+# AQELBQADggGBAIwjOadEdtFmho/QOWqF4J3Cy4Wiif5RZgvLf6mUIXbemHC76wzG
+# FjPqBIe6/P6FvVqGGJsjyJ1L60sYa7xMvoI6Zfbbxc/XYEiOU4BqG/dL3FeoH0El
+# Q2sjjMfhDM0U3vJyqeTcveefJPzwLru1ggtCo6+JQQk08cnILva8izDlBZB0O9h9
+# R7THKQur4HpQqeUofamglO9LBWvPlars3k9pmwrXdQHsIhDuSBi4fxLql28r0iZU
+# A20fIiLc5ujX7JmoNzTQJQgeHMtMlf7tEBW1cnLZEDSL0ynvltwUNyWQjRhZlEaK
+# PZ/QvtderEvlS70J825bUBZKbuw+kVFOf5dzjaFeDJZFrvLLpktwHDIhmK2mWyzq
+# e9ZaIvFH1BWAuDUgTlGuL8wdmGcQ7TJIJCmR762J1hmyswWS5d/YaifcuPiqYGcb
+# Q4x8zWFMZNW771kJOSGIEmmPX+amvGsO1NdUtc77770Ve6ThQbWAvq31VGrfS61f
+# yTFrhsOXwMmV6zGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
+# YXRjaCAoc2VsZi1zaWduZWQpAgh1OupobKt15zANBglghkgBZQMEAgEFAKCBhDAY
 # BgorBgEEAYI3AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3
 # AgEEMBwGCisGAQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEi
-# BCDCvXKU+BAkXsi0RCyT34HX6Zi4RVXwQMj1HOPCoFFiVjANBgkqhkiG9w0BAQEF
-# AASCAYCisXXLDKWTp3rY7SQjLQDTNwisBt2Vak6ZSfn5lWVKxlpzRnTJqczud+vw
-# juAsAp6baOb0tl5zKj3ZemLCl008OFs7ECh+TuUBVxQHXkAu0599au6eDyDb70ug
-# Lg2XrEeW0NdVcdf0SCv99jTwLxUrUpyfM641nAd9pp1ocWycV2+sMVNVavvI5MG2
-# ZflHPnJCikgxRyuXVkiMXPF42Zl/TFsqQbqSHbwGG8yJ+9EozXDosHu/yHiHjp6v
-# XqF1thhnw7+rEelG1vng8chCxe5zt75dIABgMxgFEfzkC+8uvJ/0eySRM25o54id
-# NvwwsBs/FdoB5c3ymKIvsdsaLiMo1hWwcDijY2qIlClYOtp1KQqg4kQus9HcQtZT
-# NJn051EaWpClZvf4RAm3X6Nnv/a4dHtRRuiNwGX+SuDdg6ZpgKxvD1BMy6x5AVyk
-# TF8wnoYa8/jmfbQGRc4iQYXBX7Rr0aQZlmFhmmJk/lBqyLMLt3yRFRXbr7Xf6mD9
-# WaXlmVg=
+# BCB3pSvewwglNCNPSkVEV+Ao2m8nhnN9W8/fMxakJAUenjANBgkqhkiG9w0BAQEF
+# AASCAYA7IKNX2QTPPlF+mReY8OOtcywC5ok1Xh2ZHnzu2H8gS7kyirCal6JoNJCI
+# ar5GogmNLyrgHCPqHwNcc7+3mb73sCRzdr7FwqK1XkO0+jk19NivIB1P0aiJ4qF/
+# gN7a1jHUqyDiokdZiLqfU48ZMD9MC3MF8t0f4mSp8RTsRs5jNZhwSk/fF3jE2zju
+# lASO2r1zuA8iIEGSs41M0z50hm4iPiHCbwmcgR/LaUjUt8GpOuPH+lekLXIXV2dL
+# /5jaCITkq3VtO0ughX6WqyU8jrT1TZo3seqID6aKrtcnuPRKtujidxjUMByE5ZF0
+# uWFD7K0f5MmlJigo3BI6ami8gWoyKTNiPeGdNqLBrFEilXl3CsQW//YqrKFAYSq7
+# FfUAmzTM/2Nd9x7++8/HgodfIMbbbfn8MLpaje0glND3SbKjQKmu/87NpLUtXqHB
+# aSwWJ5HzMQdmaj0k7qnSyuU8i/wKi9pQ+jaaRmD3ZitwMJW8oT2SffaGNiUBgF9T
+# g3XNA34=
 # SIG # End signature block

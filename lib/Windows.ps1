@@ -3,7 +3,7 @@
 
 function Select-View {
     # Returns View (Live, App, Both, Quit) and Name.
-    Write-Host ''; Write-Host '  What do you want to do?' -ForegroundColor Cyan
+    Set-WindowTitle 'Intune App Watch'; Write-Host ''; Write-ToolName; Write-Host ''; Write-Host '  What do you want to do?' -ForegroundColor Cyan
     Write-Host '  1 = Live: see every app that Intune installs on this device'
     Write-Host '  2 = One app: type its name and watch it'
     Write-Host '  3 = Both, in two windows'
@@ -12,7 +12,18 @@ function Select-View {
     return [pscustomobject]@{ View = $view; Name = $(if ($a -notin '', '1', '2', '3', 'q') { $a }) }
 }
 
-function Set-WindowTitle { param([string]$Text) try { $Host.UI.RawUI.WindowTitle = $Text } catch { Write-Verbose 'No window title.' } }
+# The name that every screen, window title and report shows.
+$script:Author = 'Jaishree'
+
+function Set-WindowTitle {
+    # The title stays visible while the text scrolls, so the name is at its beginning. Without a text the last title is set again,
+    # because programs like winget or Copilot change it.
+    param([string]$Text)
+    if ($Text) { $script:TitleText = "$script:Author - $Text" }
+    if ($script:TitleText) { try { $Host.UI.RawUI.WindowTitle = $script:TitleText } catch { Write-Verbose 'No window title.' } }
+}
+
+function Write-ToolName { Write-Host '  Intune App Watch' -ForegroundColor White -NoNewline; Write-Host " by $script:Author" -ForegroundColor Magenta }
 
 function ConvertTo-ScriptCall {
     # Builds the PowerShell command that starts the tool again with the same options.
@@ -56,7 +67,7 @@ function Receive-Pick {
 function Read-AppName {
     # Asks for an app in the analysis window. A pick in the live window answers the question too.
     param($Live, [string]$PickFile)
-    Write-Host ''; Write-Host '  App name or part of it.  L + name = everything the app changed' -ForegroundColor Cyan
+    Set-WindowTitle; Write-Host ''; Write-ToolName; Write-Host '  One word of the app name is enough.  L + name = everything the app changed' -ForegroundColor Cyan
     Write-Host '  T = track own setup  C = AI help  ? = known errors  Q = quit' -ForegroundColor Cyan
     if ($PickFile) { Write-Host '  Or type a number, or L and a number, in the live window.' -ForegroundColor DarkGray }
     if (-not (Test-Keyboard)) { return (Read-Host '  >') }
@@ -75,41 +86,41 @@ function Read-AppName {
 # SIG # Begin signature block
 # MIIHIQYJKoZIhvcNAQcCoIIHEjCCBw4CAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCBhMtL2lE+PYkZz
-# 5xBxvn2MZ1/Z9m37Mp86Y5ON2g0796CCBBAwggQMMIICdKADAgECAggIKauryask
-# MTANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
-# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTMxMDI4WhcNMzExMjEyMTMxMDI4WjApMScw
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCDEVFPDwJM3ppeN
+# h5u+t+88yJOMT7Ms0J9TYZrj2vKblqCCBBAwggQMMIICdKADAgECAgh1OupobKt1
+# 5zANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
+# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTM1OTM4WhcNMzExMjEyMTM1OTM4WjApMScw
 # JQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChzZWxmLXNpZ25lZCkwggGiMA0GCSqG
-# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDUTqh8RS+XSzeG4NXpG6bc8sZ0Qb4laUo3
-# vR79JF++2OVRaU1FVH24oL2J9xV/BwFz2TbtZtJhyP8l4IWqexYlNPjRHfDzQ7AO
-# G42l0EsmnclbZukiirYyC4xP8IVPcj7GwHdIcq7g18rWzB8WyvVMIpXfjYmwtuX5
-# RhIcOPE4iLEWQXl1BreBo0xyPpFM0UOjhohtthxF+2s2AcNSVMYLJnMeL+RKCrXh
-# nArVd6Pwh4KB05zFBGnBbq9GcgD96uzkV84IL6DCIzTkPoegRtWAfmFOzaL72Ilt
-# VquP25B9yDI8ZNPB+9S+1fk6/XvWHFkVoB81bAsbP/is34aRtVA0lGWuxaacP4wU
-# b1bLN+vySTSvm4Gybmsr+J4/HsXYyzxXpJPUdFMU0qTlXTi2I8XXhUctR21JCqx+
-# v7DMMPA4lSYwW1tcDIDCHRQxYvD5k035F1fT9NI6DhzqksvNuapBWrNY7qFJXCJA
-# E3lNHzpr3/GweAov4umBKqg1OG7mwLkCAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
+# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDg6dLWGK1/naWUsE6fB1N9cSTe9WqCZZvx
+# mnQsGUTLOzVwH+yg7+5u6GjZloQJhLosGs3a2cx15V+uPu0WlO9MkYmfrEDiqQlD
+# 9OhSrHvGT3y+f30och8jYrGGE/X8n+pnYS6IhZaLYh/+bS8uufUEbAlZ1irTrkUw
+# diIZu+CZtTnoUP4D1GplddtLAWPGkEWbPOp1JDX6vs87ksvkK9CISAiyPkFk6jag
+# kJtpPBNCKPkMSbeQM9b0xfD4EuhQ2VHwfUJvRxRR3hgR5gFAwgT6d+0cUYvbkOga
+# 3wrzb7AENnA2xhHy27uNWLEZ9jvo24VsKCCg4kUIkoGG83f7vMF0z8kSvVVL6tpf
+# On6ODp7JydiYDz2xrVCRIdSV9k21IKUWFFmvzSsnxJJEv1SpZiXF5Ka92pRDnyHk
+# kF3cZwZnsffrWQsXoIAJlpSN+rpT1ovFoup48Gxea9bLqh7viL4geVOqaLn/DU5l
+# W8ob2NTz9FZXApB3G81oAHY+k/SF5o0CAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
 # BgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwMwDQYJKoZIhvcN
-# AQELBQADggGBAL7eY8ETTPLnhjNZ/SthvgvKZDWOSWp+DNFtcYNu8o6hEkYbIrsv
-# yiOuVK3RvEzkyGlTh4JTr9abSMKJ7eX1lTnary1UuQCDx0lmfxrgoV1y9l2CAJU0
-# UUbJAF5XCUSY+NOcHUKrKSk454gUvJa7O07v+EHi7NluE7zOrjEcKuIG0BCq0MaH
-# ktbzlGrIpU1otEEw+ZFFmbd6KVexF8kr/9GU4rsKyAW2JAkeWlZsrSe7SceWjW98
-# lZxpafmF2IxrndwXtR1QqTWvJYnBz6ppiGME0RcBx3C1ej1rWmL4+Iv+wKcdFynh
-# 3SP2UXDy3jj7dfefcdN7q87/+WcSGomz5wTMFH5tvmDIkLznMxC7yufT7pFc07vt
-# RRng8TbfhXjMp7pV/try75gSHT6yT3wnnQT6lgQEbuOv0dmNSpTXpYHJRbsWHJE1
-# +s2uESDx+f6UW5gY3MLq7ZCwuOPp+DjZ5iduWjl0PxUjaL/BGx+PNi+oV6toOBGy
-# 4/O9RTAw4J2kqjGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
-# YXRjaCAoc2VsZi1zaWduZWQpAggIKauryaskMTANBglghkgBZQMEAgEFAKCBhDAY
+# AQELBQADggGBAIwjOadEdtFmho/QOWqF4J3Cy4Wiif5RZgvLf6mUIXbemHC76wzG
+# FjPqBIe6/P6FvVqGGJsjyJ1L60sYa7xMvoI6Zfbbxc/XYEiOU4BqG/dL3FeoH0El
+# Q2sjjMfhDM0U3vJyqeTcveefJPzwLru1ggtCo6+JQQk08cnILva8izDlBZB0O9h9
+# R7THKQur4HpQqeUofamglO9LBWvPlars3k9pmwrXdQHsIhDuSBi4fxLql28r0iZU
+# A20fIiLc5ujX7JmoNzTQJQgeHMtMlf7tEBW1cnLZEDSL0ynvltwUNyWQjRhZlEaK
+# PZ/QvtderEvlS70J825bUBZKbuw+kVFOf5dzjaFeDJZFrvLLpktwHDIhmK2mWyzq
+# e9ZaIvFH1BWAuDUgTlGuL8wdmGcQ7TJIJCmR762J1hmyswWS5d/YaifcuPiqYGcb
+# Q4x8zWFMZNW771kJOSGIEmmPX+amvGsO1NdUtc77770Ve6ThQbWAvq31VGrfS61f
+# yTFrhsOXwMmV6zGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
+# YXRjaCAoc2VsZi1zaWduZWQpAgh1OupobKt15zANBglghkgBZQMEAgEFAKCBhDAY
 # BgorBgEEAYI3AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3
 # AgEEMBwGCisGAQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEi
-# BCAEoVmvIGUWQZwvaLnSer8FX2Uwyt072FXgPncmBmdfpDANBgkqhkiG9w0BAQEF
-# AASCAYB43bVmP2IUwjVgPR+nDT47ivQeE7iRSwe4nZEM+8RUl/L7YOR2HSVvLWvi
-# 2SWYEZx4St30NsOPcx19lVZ311yWfKNDriODl4ArnkqTocSgUjFxkms7CnEkdo/G
-# SYem0+vEw5bsbte7Z3DRLA3h/5Zs5jHRS7/1f9UMG36b/AArOeBewRisYMFx8Vv8
-# lCVolwKU0doB8AqhnzY2AssZACj8mdVAdSS/pPGC1sj+uApXWaSIqSnaO8wqxbM6
-# M6euW1GUS8fv+6oAYcjwvIgkByZ+GPuMMhZXbbbWPwo7oIEPQlrA4MEDFraWW4P9
-# sFwFd1U78Y110jteM+Hk8SkPcSZciEcXwHV357CZWnikR8UgwxrinNslpXYQ3gN0
-# o1j678JZlwg1hJ8VuTmBKU4osuCW3nn8pqHMA68aSBOfWHI3o3fZdpJkMd8o0EHX
-# VUJw8prv2sCjLDh9eK6uYgNOkIuI+G2dUIossdeEqPq6RXAR6O7Su7sE/ZYHmhPV
-# DldTJbI=
+# BCBhLsN8BmZorIewK78VGIXyR9m9RvGOn6huTLGdAl/hzDANBgkqhkiG9w0BAQEF
+# AASCAYBwSdr/eRfnKR4Y9gDrXsC2VVebZjMq9PTYNPnfldFs2cSy45dcQXTEB+fo
+# /ssjaZInWfkKq9AR4+KsZsQd8R4wwRPsm+w1CgEQEdZs7NIT6c+ZqNP88Nx1UgJ+
+# x6w8m3z7EkpOE9NgpUpudnyzzT4FHiCTY/aENKPKO6wgjHTFx/acFtFWMIQrTLne
+# 9KmjbSX2CHa8UZjf0gBk1dbpW+d31wqMK8BB9ods4sOxYg7BIN1X6Imn1RPSoSCb
+# I0KEbDZjES8irCTt6x8WpC1vJzUmtOlV+QQrrCCiSyZ+KRlEj7uMZ+DH2huk6ijd
+# vghsY8JORQX7wyE7Har93FuFK0CIQpUfQ4AU9H496/+YBTne/EKANDUFiClSUtSw
+# 2vx7OA9962vBoQ0pN/FsblVPVO4do1fRHkGeF/atJKECc+pXKGWj4TKJOzWVlIfD
+# qY3I2UZf2DHgKGLsx3hTanzo43kUkts/iF7wSlrktv5H/OWrYYHYPRjTFMQpUnCx
+# XPsU3cs=
 # SIG # End signature block
