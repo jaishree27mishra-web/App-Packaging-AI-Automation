@@ -2,7 +2,7 @@
 rem Run this once on the computer where you test apps. No administrator rights needed.
 rem It checks the signatures, trusts the certificate and sets the execution policy, only for your user.
 rem Undo: Setup-IntuneAppWatch.cmd -Remove
-title Intune App Watch setup
+title Jaishree - Intune App Watch setup
 if "%~d0"=="\\" echo   Copy the folder to a local drive first, for example C:\Tools. & pause & exit /b 1
 rem A PowerShell 7 window passes on its own module path, which breaks Windows PowerShell. Empty = Windows default.
 set "PSModulePath="

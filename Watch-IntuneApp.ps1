@@ -108,15 +108,46 @@ function Update-Session {
     return @($fresh.Keys)
 }
 function Select-Policy {
-    param([object[]]$Found, [bool]$Ask)
-    if ($Found.Count -le 1 -or -not $Ask) { return $Found[0] }
-    # A typed name can match many apps. A full match or an app ID needs no question.
-    Write-Host ''; Write-Host "  $($Found.Count) apps match:" -ForegroundColor Cyan
-    $show = [math]::Min(20, $Found.Count)
-    for ($i = 0; $i -lt $show; $i++) { Write-Host ("  {0,2}. {1}  [{2}]" -f ($i + 1), $Found[$i].Name, $script:IntentNames[[int]$Found[$i].Intent]) }
-    $a = Read-Host '  Number (Enter = 1)'
-    $n = 1; if ($a -and -not [int]::TryParse($a, [ref]$n)) { $n = 1 }
-    return $Found[[math]::Max(0, [math]::Min($show, $n) - 1)]
+    # One word of the name is enough: shows what was found and lets the user confirm. Returns nothing when it is none of them.
+    param([object[]]$Found, [bool]$Ask, [string]$Typed, [switch]$Similar)
+    if (-not $Ask) { return $Found[0] }
+    # A full name or an app ID needs no question.
+    $t = $Typed.Trim().Trim('{', '}'); $same = @($Found | Where-Object { $_.Name -eq $t -or "$($_.Id)" -eq $t }); if ($same.Count -eq 1) { return $same[0] }
+    while ($true) {
+        if ($Found.Count -eq 1) {
+            Write-Host ''; Write-Host "  $(if ($Similar) { 'Not found like this. Do you mean:' } else { 'Found:' }) " -ForegroundColor Cyan -NoNewline; Write-Host "$($Found[0].Name)  [$($script:IntentNames[[int]$Found[0].Intent])]" -ForegroundColor White
+            if ("$(Read-Host '  Is this the app? (Enter = yes, N = no)')".Trim() -in 'n', 'no') { return }
+            return $Found[0]
+        }
+        Write-Host ''; Write-Host "  $(if ($Similar) { "Not found like this. $($Found.Count) similar apps:" } else { "$($Found.Count) apps match:" })" -ForegroundColor Cyan
+        $show = [math]::Min(20, $Found.Count)
+        for ($i = 0; $i -lt $show; $i++) { Write-Host ("  {0,2}. {1}  [{2}]" -f ($i + 1), $Found[$i].Name, $script:IntentNames[[int]$Found[$i].Intent]) }
+        if ($Found.Count -gt $show) { Write-Host "      ... and $($Found.Count - $show) more" -ForegroundColor DarkGray }
+        $a = "$(Read-Host '  Number, or one more word of the name (Enter = 1, 0 = none of them)')".Trim(); $n = 0
+        if (-not $a) { return $Found[0] }
+        if ([int]::TryParse($a, [ref]$n)) { if ($n -eq 0) { return }; if ($n -ge 1 -and $n -le $show) { return $Found[$n - 1] }; Write-Host "  There is no number $n." -ForegroundColor Yellow; continue }
+        $map = @{}; foreach ($f in $Found) { $map["$($f.Id)"] = $f }; $less = @(Find-App $a $map); if (-not $less.Count) { $less = @(Find-SimilarApp $a $map) }
+        if ($less.Count) { $Found = $less } else { Write-Host "  None of them contains '$a'." -ForegroundColor Yellow }
+    }
+}
+
+function Wait-App {
+    # The app is not in the logs yet. Looks again and again, and shows every app that Intune starts to work on, because its name can be different.
+    # Returns B or Q, or the key of the app.
+    param($Live, [string]$Name, [string]$Back)
+    $s = $Live.Session; $offer = ''
+    Write-Host ''; Write-Host "  '$Name' is not in the Intune logs yet ($($s.Policies.Count) apps known)." -ForegroundColor Yellow
+    Write-Wrapped 'Intune writes the name of an optional app only after you click Install in the Company Portal. This can take some minutes. The tool keeps looking and starts by itself.' '  ' '' 'Gray'
+    Write-Host "  $Back  [Q] quit" -ForegroundColor DarkGray
+    while ($true) {
+        if ($s.Live) { Write-Host "`r  Looking... $((Get-Date).ToString('HH:mm:ss')) " -ForegroundColor Green -NoNewline }
+        $k = Wait-Key $PollSeconds
+        if ($k -eq 'Q') { Write-Host ''; return 'Q' }; if ($k -in 'B', 'N') { Write-Host ''; return 'B' }
+        if ($k -eq 'Y' -and $offer) { Write-Host ''; return $offer }
+        $keys = @(Update-LiveList $Live); $f = @(Find-App $Name $s.Policies)
+        if ($f.Count) { Write-Host ''; Write-Host "  Now in the logs: $($f[0].Name)" -ForegroundColor Green; return "$($f[0].Id)" }
+        foreach ($x in $keys) { $r = $Live.Rows[$x]; if ($r) { $offer = $x; Write-Host "`r  Intune works on: $($r.Name) - $($r.Status).  [Y] = this is my app" -ForegroundColor Cyan } }
+    }
 }
 
 function Get-AiAnswer {
@@ -256,7 +287,7 @@ function Write-LobResult {
         # Without a registry entry (app was removed) the last event decides.
         $word = if ($bad) { 'FAILED' } elseif ($m.Status -eq 70) { 'SUCCESS' } elseif (-not $m.Status -and $events.Count) { $events[$events.Count - 1].Status } else { 'IN PROGRESS' }
         $c = $script:StatusColor[$word]; if (-not $c) { $c = 'Yellow' }
-        Write-Host ''; Write-Host ('=' * 78) -ForegroundColor $c; Write-Host "  $word  -  $($m.Name) $($m.Version)" -ForegroundColor $c; Write-Host ('=' * 78) -ForegroundColor $c
+        Write-Host ''; Write-ToolName; Write-Host ('=' * 78) -ForegroundColor $c; Write-Host "  $word  -  $($m.Name) $($m.Version)" -ForegroundColor $c; Write-Host ('=' * 78) -ForegroundColor $c
         Write-Host '  MSI line-of-business app. Windows installs it, not the Intune Management Extension.'; Write-Host "  State in the registry: $($m.StatusText)"; Write-Host "  Product code: $($m.ProductCode)" -ForegroundColor DarkGray
         if ($events.Count) { Write-Host ''; Write-Host '  FROM THE EVENT VIEWER (DEVICE MANAGEMENT)' -ForegroundColor Cyan; foreach ($e in ($events | Select-Object -Last 12)) { Write-Host "  $($e.Time.ToString('MM-dd HH:mm:ss'))  event $($e.Id)  $($e.Text)$(if ($e.Code) { " ($((Get-ErrorInfo $e.Code).Display))" })" -ForegroundColor $script:StatusColor[$e.Status] } }
         if (-not $bad) { continue }
@@ -290,12 +321,12 @@ function Get-WritableFolder {
 }
 
 function Wait-Key {
-    # Waits for the next poll. Returns B, Q, N, R, F, L or C when pressed.
+    # Waits for the next poll. Returns B, Q, N, R, F, L, C or Y when pressed.
     param([int]$Seconds)
-    $end = (Get-Date).AddSeconds($Seconds)
+    Set-WindowTitle; $end = (Get-Date).AddSeconds($Seconds)
     while ((Get-Date) -lt $end) {
         if ($PickFile -and (Test-Path -LiteralPath $PickFile)) { return 'B' }
-        try { if ([Console]::KeyAvailable) { $k = [Console]::ReadKey($true).Key.ToString(); if ($k -eq 'Escape') { $k = 'B' }; if ($k -in 'B', 'Q', 'N', 'R', 'F', 'L', 'C') { return $k } } } catch { Write-Verbose 'No keyboard available.' }
+        try { if ([Console]::KeyAvailable) { $k = [Console]::ReadKey($true).Key.ToString(); if ($k -eq 'Escape') { $k = 'B' }; if ($k -in 'B', 'Q', 'N', 'R', 'F', 'L', 'C', 'Y') { return $k } } } catch { Write-Verbose 'No keyboard available.' }
         Start-Sleep -Milliseconds 200
     }
     return ''
@@ -308,13 +339,18 @@ function Start-Watch {
     $found = @(Find-App $Name $session.Policies)
     $code = if ($Name -match '^\{[0-9a-fA-F-]{36}\}$') { $Name } else { '' }
     if (-not $found.Count -and $session.Live -and (Write-LobResult $(if (-not $code) { $Name }) $code)) { if ($Once) { return 'Q' }; if ($View -ne 'App') { [void](Read-Host "`n  Enter = back to the list") }; return 'B' }
-    if (-not $found.Count) {
+    $near = if (-not $found.Count) { @(Find-SimilarApp $Name $session.Policies) } else { @() }; $policy = $null
+    if ($found.Count) { $policy = Select-Policy $found $Ask $Name; if (-not $policy) { return 'B' } }
+    elseif ($Once) {
         Write-Host ''; Write-Host "  No app like '$Name' in the Intune logs of this device ($($session.Policies.Count) apps known)." -ForegroundColor Yellow
-        if ($Once) { Write-Wrapped 'Check the assignment, sync the device, or use a longer -LookbackDays.'; return 'Q' }
-        Write-Wrapped "Waiting until Intune sends it. Check the assignment and sync the device. $back  [Q] quit" '  ' '' 'Gray'
-        while (-not $found.Count) { $k = Wait-Key $PollSeconds; if ($k -eq 'Q') { return 'Q' }; if ($k -in 'B', 'N') { return 'B' }; [void](Update-LiveList $Live); $found = @(Find-App $Name $session.Policies) }
+        if ($near.Count) { Write-Host '  Similar apps:'; foreach ($x in ($near | Select-Object -First 10)) { Write-Host "    $($x.Name)" } } else { Write-Wrapped 'Check the assignment, sync the device, or use a longer -LookbackDays.' }
+        return 'Q'
     }
-    $policy = Select-Policy $found $Ask
+    elseif ($near.Count -and $Ask) { $policy = Select-Policy $near $true $Name -Similar }
+    if (-not $policy) {
+        $key = Wait-App $Live $Name $back; if ($key -in 'B', 'Q') { return $key }
+        $policy = @(Find-App $key $session.Policies)[0]; if (-not $policy) { return (Start-Watch $Live $key $false) }
+    }
     $state = Get-AppState $session "$($policy.Id)"; $myKey = $state.Id.ToLowerInvariant()
     foreach ($x in $state.Timeline) { $x.Shown = $false }
     Write-Host ''; Write-Host "  App:        $($state.Name)" -ForegroundColor White
@@ -381,11 +417,14 @@ function Invoke-ChangeKey {
     param($Live, [string]$Text)
     if (-not $script:ChangePath) { Write-Host '  Switched off with -NoChanges.' -ForegroundColor Yellow; return }
     $id = if ($Live.Rows[$Text]) { $Text } else { '' }; $rec = $null
-    if (-not $id) { $f = @(Find-App $Text $Live.Session.Policies); if ($f.Count) { $id = "$((Select-Policy $f $true).Id)".ToLowerInvariant() } }
+    if (-not $id) { $f = @(Find-App $Text $Live.Session.Policies); if ($f.Count) { $one = Select-Policy $f $true $Text; if (-not $one) { return }; $id = "$($one.Id)".ToLowerInvariant() } }
     if (-not $id) {
         # MSI apps and setups that were started by hand are found by the name in the saved lists.
         $t = Get-NameToken $Text; $h = Get-ChangeHead $script:ChangePath | Where-Object { (Get-TokenScore $t $_.Name) -ge 0.6 } | Sort-Object Start -Descending | Select-Object -First 1
-        if ($h) { $rec = Read-ChangeRecord $h.File } else { Write-Host "  No app like '$Text' found." -ForegroundColor Yellow; return }
+        $near = if (-not $h) { @(Find-SimilarApp $Text $Live.Session.Policies) }
+        if ($h) { $rec = Read-ChangeRecord $h.File }
+        elseif ($near) { $one = Select-Policy $near $true $Text -Similar; if (-not $one) { return }; $id = "$($one.Id)".ToLowerInvariant() }
+        else { Write-Host "  No app like '$Text' found." -ForegroundColor Yellow; return }
     }
     [void](Show-ChangeReport $Live $id $script:ChangePath $ReportPath $rec)
 }
@@ -401,7 +440,7 @@ function Invoke-OwnKey {
 if ($MyInvocation.InvocationName -eq '.') { return }
 
 if (-not $ReportPath) { $ReportPath = Get-WritableFolder 'Reports' }
-Write-Host ''; Write-Host '  Intune App Watch' -ForegroundColor White
+Write-Host ''; Write-ToolName
 if (-not $NoDatabase) {
     if (-not $DatabasePath) { $DatabasePath = Join-Path $PSScriptRoot "Database\$env:COMPUTERNAME.db" }
     $ownPath = Join-Path $env:LOCALAPPDATA "IntuneAppWatch\Database\$env:COMPUTERNAME.db"
@@ -484,41 +523,41 @@ if ($ownPick) { Remove-Item -LiteralPath $ownPick -Force -ErrorAction SilentlyCo
 # SIG # Begin signature block
 # MIIHIQYJKoZIhvcNAQcCoIIHEjCCBw4CAQExDzANBglghkgBZQMEAgEFADB5Bgor
 # BgEEAYI3AgEEoGswaTA0BgorBgEEAYI3AgEeMCYCAwEAAAQQH8w7YFlLCE63JNLG
-# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAc6R/p4Pw4ZMTQ
-# oMxIAjbOL6zZFBjDKQgwwWmt9U2dt6CCBBAwggQMMIICdKADAgECAggIKauryask
-# MTANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
-# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTMxMDI4WhcNMzExMjEyMTMxMDI4WjApMScw
+# KX7zUQIBAAIBAAIBAAIBAAIBADAxMA0GCWCGSAFlAwQCAQUABCAqdeolKbznOHRP
+# 3bLPuAiz2vQZR5+DVpd1g+ogSTTR76CCBBAwggQMMIICdKADAgECAgh1OupobKt1
+# 5zANBgkqhkiG9w0BAQsFADApMScwJQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChz
+# ZWxmLXNpZ25lZCkwHhcNMjYxMjExMTM1OTM4WhcNMzExMjEyMTM1OTM4WjApMScw
 # JQYDVQQDEx5JbnR1bmUgQXBwIFdhdGNoIChzZWxmLXNpZ25lZCkwggGiMA0GCSqG
-# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDUTqh8RS+XSzeG4NXpG6bc8sZ0Qb4laUo3
-# vR79JF++2OVRaU1FVH24oL2J9xV/BwFz2TbtZtJhyP8l4IWqexYlNPjRHfDzQ7AO
-# G42l0EsmnclbZukiirYyC4xP8IVPcj7GwHdIcq7g18rWzB8WyvVMIpXfjYmwtuX5
-# RhIcOPE4iLEWQXl1BreBo0xyPpFM0UOjhohtthxF+2s2AcNSVMYLJnMeL+RKCrXh
-# nArVd6Pwh4KB05zFBGnBbq9GcgD96uzkV84IL6DCIzTkPoegRtWAfmFOzaL72Ilt
-# VquP25B9yDI8ZNPB+9S+1fk6/XvWHFkVoB81bAsbP/is34aRtVA0lGWuxaacP4wU
-# b1bLN+vySTSvm4Gybmsr+J4/HsXYyzxXpJPUdFMU0qTlXTi2I8XXhUctR21JCqx+
-# v7DMMPA4lSYwW1tcDIDCHRQxYvD5k035F1fT9NI6DhzqksvNuapBWrNY7qFJXCJA
-# E3lNHzpr3/GweAov4umBKqg1OG7mwLkCAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
+# SIb3DQEBAQUAA4IBjwAwggGKAoIBgQDg6dLWGK1/naWUsE6fB1N9cSTe9WqCZZvx
+# mnQsGUTLOzVwH+yg7+5u6GjZloQJhLosGs3a2cx15V+uPu0WlO9MkYmfrEDiqQlD
+# 9OhSrHvGT3y+f30och8jYrGGE/X8n+pnYS6IhZaLYh/+bS8uufUEbAlZ1irTrkUw
+# diIZu+CZtTnoUP4D1GplddtLAWPGkEWbPOp1JDX6vs87ksvkK9CISAiyPkFk6jag
+# kJtpPBNCKPkMSbeQM9b0xfD4EuhQ2VHwfUJvRxRR3hgR5gFAwgT6d+0cUYvbkOga
+# 3wrzb7AENnA2xhHy27uNWLEZ9jvo24VsKCCg4kUIkoGG83f7vMF0z8kSvVVL6tpf
+# On6ODp7JydiYDz2xrVCRIdSV9k21IKUWFFmvzSsnxJJEv1SpZiXF5Ka92pRDnyHk
+# kF3cZwZnsffrWQsXoIAJlpSN+rpT1ovFoup48Gxea9bLqh7viL4geVOqaLn/DU5l
+# W8ob2NTz9FZXApB3G81oAHY+k/SF5o0CAwEAAaM4MDYwDAYDVR0TAQH/BAIwADAO
 # BgNVHQ8BAf8EBAMCB4AwFgYDVR0lAQH/BAwwCgYIKwYBBQUHAwMwDQYJKoZIhvcN
-# AQELBQADggGBAL7eY8ETTPLnhjNZ/SthvgvKZDWOSWp+DNFtcYNu8o6hEkYbIrsv
-# yiOuVK3RvEzkyGlTh4JTr9abSMKJ7eX1lTnary1UuQCDx0lmfxrgoV1y9l2CAJU0
-# UUbJAF5XCUSY+NOcHUKrKSk454gUvJa7O07v+EHi7NluE7zOrjEcKuIG0BCq0MaH
-# ktbzlGrIpU1otEEw+ZFFmbd6KVexF8kr/9GU4rsKyAW2JAkeWlZsrSe7SceWjW98
-# lZxpafmF2IxrndwXtR1QqTWvJYnBz6ppiGME0RcBx3C1ej1rWmL4+Iv+wKcdFynh
-# 3SP2UXDy3jj7dfefcdN7q87/+WcSGomz5wTMFH5tvmDIkLznMxC7yufT7pFc07vt
-# RRng8TbfhXjMp7pV/try75gSHT6yT3wnnQT6lgQEbuOv0dmNSpTXpYHJRbsWHJE1
-# +s2uESDx+f6UW5gY3MLq7ZCwuOPp+DjZ5iduWjl0PxUjaL/BGx+PNi+oV6toOBGy
-# 4/O9RTAw4J2kqjGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
-# YXRjaCAoc2VsZi1zaWduZWQpAggIKauryaskMTANBglghkgBZQMEAgEFAKCBhDAY
+# AQELBQADggGBAIwjOadEdtFmho/QOWqF4J3Cy4Wiif5RZgvLf6mUIXbemHC76wzG
+# FjPqBIe6/P6FvVqGGJsjyJ1L60sYa7xMvoI6Zfbbxc/XYEiOU4BqG/dL3FeoH0El
+# Q2sjjMfhDM0U3vJyqeTcveefJPzwLru1ggtCo6+JQQk08cnILva8izDlBZB0O9h9
+# R7THKQur4HpQqeUofamglO9LBWvPlars3k9pmwrXdQHsIhDuSBi4fxLql28r0iZU
+# A20fIiLc5ujX7JmoNzTQJQgeHMtMlf7tEBW1cnLZEDSL0ynvltwUNyWQjRhZlEaK
+# PZ/QvtderEvlS70J825bUBZKbuw+kVFOf5dzjaFeDJZFrvLLpktwHDIhmK2mWyzq
+# e9ZaIvFH1BWAuDUgTlGuL8wdmGcQ7TJIJCmR762J1hmyswWS5d/YaifcuPiqYGcb
+# Q4x8zWFMZNW771kJOSGIEmmPX+amvGsO1NdUtc77770Ve6ThQbWAvq31VGrfS61f
+# yTFrhsOXwMmV6zGCAmcwggJjAgEBMDUwKTEnMCUGA1UEAxMeSW50dW5lIEFwcCBX
+# YXRjaCAoc2VsZi1zaWduZWQpAgh1OupobKt15zANBglghkgBZQMEAgEFAKCBhDAY
 # BgorBgEEAYI3AgEMMQowCKACgAChAoAAMBkGCSqGSIb3DQEJAzEMBgorBgEEAYI3
 # AgEEMBwGCisGAQQBgjcCAQsxDjAMBgorBgEEAYI3AgEVMC8GCSqGSIb3DQEJBDEi
-# BCA3Io0xOEhs9z7lGIzO8GvJBX8zen4ODIbSNHHJUIxMjTANBgkqhkiG9w0BAQEF
-# AASCAYC1ZPs6dl2eOSg/BnJjVwdxSLoPvrSgi3y5w1rbM4RjQH+/AqS3l1Aw5jpf
-# pWf180nWHqIAEbKzezmQRKNsb+1M+U7ovmcCqYbmpvdBEw2zh/DT2rEE8hG0Gohg
-# 31nZHwi0GhrOLMFQUSc/GM8SP3cFoXh7Vq3K5xEH2tBW7L00chRaUD0onsJz7JMe
-# FPTS0m18S4o7duhgB72/3Xcirz2h/dKjI6Ha+WmVIirHjTyhCD8k7epg8nwurzSD
-# SFbdLWOEOyglwvUQ63cKdO7eT5bXG5YHIf7lCQ0tHNrqTNtdaamK/pTcEZWAezL/
-# CV2i9KWDcndPsoW5W73QA/1NhRJPDapp6QIxKYwEUj3ufdr1ScC1banh/Ne3usgB
-# wHF5ucq2DCPRvjSF/iZ7+Lwb5WSSPUJl/DfqZAhW8d1fOPCvhguH91c41SbiVHCt
-# Cc7F+g45g7e9mYyZoUk8xLVlYaYKt3PzR7IcDItpYxTc66XXnZ2zwdLkylunaXJB
-# mQDpIWk=
+# BCAoI5pZ951lwLVS3JXblvu9Rs+3tinkU8JYAFZb6OK0oTANBgkqhkiG9w0BAQEF
+# AASCAYA9UyU7V51LPbdYtEBuhHdyYSBAzPo2vfgovz9g2iIt/t9slpKqEfocWqXZ
+# PFzanUVF12p25NfGlz7wUPeLSNX3vqQvyfgYvN5lSOerCIgcmRtFYQdh1ae9uT6S
+# 9iAg4XZfqLLf89vdEkSrv88UH2r6qylKNQ/pypnuJ3xk+4YGxcPidXWJDqRZew7v
+# piex5PKWiaO2j7TPSatlpMryV4JO1lbBAmwNNuXh6GdNB4SFHtEFwz6Tr7KjLDM1
+# bP6GEmK8EjT+vuBXPPMZ0eVeKxvXR+QBvgchMnM2Doq8WzuU0PFMpaksVll1jvil
+# PanVXYx6fDN0tvP+cz+ExHs5Xf3tx14DEB3SVqzojoxshKjp7UNpWTSPMym41c0T
+# LMIEYPjm89txPrg9WnMGiORJgnI2ByOu3kU6Ei8HB1iIUQbC/7wRkoxJ6dgclHVl
+# Z/Zvbq4q+3d0LK2Nsk87zPcjzhwIwt1Y89kqXTGPKsrC0YQmXUSLPJHP7/hFqK9L
+# CDN2KDM=
 # SIG # End signature block

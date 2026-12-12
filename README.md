@@ -1,5 +1,7 @@
 # Intune App Watch
 
+by Jaishree
+
 Shows live which apps Intune downloads and installs on this device. Pick one, and the tool tells you why it failed or succeeded.
 It also notes everything an installation changes: files, DLLs, registry keys, services, tasks and more.
 It only reads. It never changes Intune, logs or the app.
@@ -27,7 +29,7 @@ The tool asks what you want to do:
 | 1 | Live: a list of every app that Intune downloads, installs or removes on this device |
 | 2 | One app: type its name, and the tool watches only this app |
 | 3 or Enter | Both, in two windows |
-| An app name | Same as 2, without another question |
+| An app name | Same as 2. One word is enough, the tool shows what it found and you confirm |
 
 With two windows, type a number in the live window. The other window analyses this app, and the live list keeps running.
 If you closed the other window, it opens again. No question at the start: add `-View Both`, `-View Live` or `-View App`.
@@ -41,7 +43,7 @@ While an installer runs, you see how many files it has written so far.
 | Type in the list | What it does |
 | --- | --- |
 | Number | In-depth analysis of this app |
-| App name or part of it | In-depth analysis, also for an app that is not in the list yet |
+| One word of the app name | In-depth analysis, also for an app that is not in the list yet. See [Finding an app](#finding-an-app) |
 | L and a number, for example L2 | Everything this app changed on the device, with a report |
 | L | The same for the newest installation |
 | T | Track a setup that you start yourself, without Intune |
@@ -70,6 +72,17 @@ MSIX line-of-business apps and Microsoft 365 Apps are not in the list, because o
 Logs, installer logs, detection rules, articles, AI and database work the same.
 Only the Intune status in the registry cannot be read. The report tells you if an event log could not be read either.
 If the tool folder is write-protected, reports, database and lists of changes are saved in `%LOCALAPPDATA%\IntuneAppWatch`.
+
+## Finding an app
+
+You do not need the full name. Type one word, for example `launcher`:
+
+- One app found: press Enter to confirm, or `N`.
+- Several apps found: type the number, or one more word to make the list shorter.
+- Nothing found: the tool shows similar names. It knows other spellings (`7zip`), first letters (`vsc`) and small typing errors.
+
+Intune writes the name of an optional app to the logs only after you click Install in the Company Portal, sometimes minutes later.
+Until then the tool waits, and shows every app that Intune starts to work on. If the app has another name in Intune, press `Y` at the right one.
 
 ## What you get
 
